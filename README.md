@@ -1,4 +1,4 @@
-# pass-the-parcel
+# Pass the parcel
 A basic web app that plays songs for a random amount of time to support a "Pass the Parcel" game.
 
 A one-page web app for a Christmas game of pass the parcel. It plays music, stops at a random
