@@ -1,0 +1,632 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#7a1020">
+<title>Pass the Parcel</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  :root {
+    --red: #b3172e; --red-dark: #7a1020; --green: #17663a; --gold: #f2c14e;
+    --ink: #fff8ee; --muted: #e9cfc4; --panel: rgba(0,0,0,.28);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background: radial-gradient(circle at 50% 30%, var(--red) 0%, var(--red-dark) 75%);
+    min-height: 100dvh;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+  .hidden { display: none !important; }
+  main { max-width: 560px; margin: 0 auto; padding: 18px 16px 40px; }
+  h1 { font-size: 1.7rem; margin: 6px 0 14px; text-align: center; letter-spacing: .5px; }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; }
+  .panel { background: var(--panel); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+  .tabs button { flex: 1; }
+  button, select, input[type=text], input[type=number] {
+    font: inherit; border-radius: 10px; border: 0; padding: 11px 14px;
+  }
+  button { background: var(--ink); color: var(--red-dark); font-weight: 650; cursor: pointer; }
+  button.alt { background: transparent; color: var(--ink); border: 2px solid var(--muted); }
+  button.on { background: var(--gold); color: #3a2400; }
+  button:disabled { opacity: .45; cursor: default; }
+  select, input[type=text] { width: 100%; background: #fff; color: #222; margin: 4px 0 10px; }
+  input[type=number] { width: 4.2em; background: #fff; color: #222; padding: 8px 10px; }
+  label { display: block; font-size: .92rem; color: var(--muted); }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+  .row label { display: flex; gap: 8px; align-items: center; color: var(--ink); }
+  .small { font-size: .85rem; color: var(--muted); line-height: 1.4; }
+  code { background: rgba(0,0,0,.3); padding: 1px 5px; border-radius: 5px; word-break: break-all; }
+  .err { background: #2b0006; border-left: 4px solid var(--gold); padding: 10px 12px; border-radius: 8px; margin: 10px 0; font-size: .92rem; }
+  .big-start { width: 100%; padding: 16px; font-size: 1.2rem; margin-top: 6px; background: var(--gold); color: #3a2400; }
+
+  /* ---------- Game screen ---------- */
+  #game { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+          justify-content: space-between; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); text-align: center; }
+  #game.stopped { background: radial-gradient(circle at 50% 40%, #1f8a4f 0%, var(--green) 45%, #0a3a20 100%); }
+  .topbar { width: 100%; max-width: 560px; display: flex; justify-content: space-between; align-items: center; }
+  .topbar button { padding: 8px 12px; font-size: .9rem; }
+  #turnInfo { font-size: 1rem; color: var(--muted); }
+  #status { font-size: clamp(2.2rem, 11vw, 4.5rem); font-weight: 800; line-height: 1.05; margin: 0; min-height: 1.1em; }
+  #sub { color: var(--muted); font-size: 1.05rem; min-height: 1.4em; margin-top: 8px; }
+  #mainBtn {
+    width: min(72vw, 320px); aspect-ratio: 1; border-radius: 50%;
+    font-size: clamp(1.5rem, 7vw, 2.2rem); font-weight: 800; line-height: 1.15;
+    background: var(--ink); color: var(--red-dark);
+    box-shadow: 0 10px 0 rgba(0,0,0,.25), 0 0 0 10px rgba(255,255,255,.12);
+    transition: transform .08s;
+  }
+  #mainBtn:active:not(:disabled) { transform: translateY(4px) scale(.98); }
+  #game.stopped #mainBtn { color: var(--green); }
+  #game.playing #mainBtn { animation: pulse 0.9s ease-in-out infinite; }
+  @keyframes pulse { 50% { transform: scale(1.04); box-shadow: 0 10px 0 rgba(0,0,0,.25), 0 0 0 22px rgba(255,255,255,.08); } }
+  .flash { animation: flash .5s ease-out 3; }
+  @keyframes flash { 0% { filter: brightness(2.2); } 100% { filter: brightness(1); } }
+  #nowPlaying { font-size: .95rem; color: var(--muted); min-height: 2.6em; max-width: 520px; }
+  .bottombar { width: 100%; max-width: 560px; display: flex; gap: 10px; }
+  .bottombar button { flex: 1; padding: 14px; }
+  #gameErr { max-width: 520px; }
+</style>
+</head>
+<body>
+
+<!-- ================= SETUP SCREEN ================= -->
+<main id="setup">
+  <h1>🎁 Pass the Parcel 🎄</h1>
+
+  <div class="tabs">
+    <button id="tabMp3" class="on">MP3 files</button>
+    <button id="tabSpotify" class="alt">Spotify</button>
+  </div>
+
+  <!-- MP3 mode -->
+  <section id="mp3Panel" class="panel">
+    <h2>Pick your music</h2>
+    <p class="small">Choose a few audio files from the phone (MP3, M4A, OGG…). Long-press to multi-select in the picker, or pick a whole folder.</p>
+    <div class="row">
+      <button id="pickFiles" class="alt">Choose files…</button>
+      <button id="pickFolder" class="alt">Choose folder…</button>
+    </div>
+    <input id="fileInput" type="file" accept="audio/*,.mp3,.m4a,.ogg,.wav,.flac" multiple hidden>
+    <input id="folderInput" type="file" webkitdirectory multiple hidden>
+    <p id="mp3Count" class="small">No tracks loaded yet.</p>
+  </section>
+
+  <!-- Spotify mode -->
+  <section id="spotifyPanel" class="panel hidden">
+    <h2>Spotify (Premium)</h2>
+    <div id="spLoggedOut">
+      <label for="clientId">Client ID from your Spotify developer app</label>
+      <input id="clientId" type="text" autocomplete="off" spellcheck="false" placeholder="e.g. 1a2b3c4d…">
+      <p class="small">In the Spotify developer dashboard, the app's Redirect URI must be exactly:<br><code id="redirectUri"></code></p>
+      <button id="spLogin">Connect Spotify</button>
+    </div>
+    <div id="spLoggedIn" class="hidden">
+      <label for="playlistSel">Playlist</label>
+      <select id="playlistSel"><option value="">Loading…</option></select>
+      <label for="deviceSel">Play on device <span class="small">(open the Spotify app on that device first)</span></label>
+      <select id="deviceSel"><option value="">—</option></select>
+      <div class="row">
+        <button id="refreshDevices" class="alt">Refresh devices</button>
+        <button id="spLogout" class="alt">Disconnect</button>
+      </div>
+      <p id="spInfo" class="small"></p>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Game settings</h2>
+    <div class="row">
+      <label>Music stops after</label>
+      <input id="minSec" type="number" min="1" max="600" step="1"> –
+      <input id="maxSec" type="number" min="1" max="600" step="1"> <span class="small">seconds</span>
+    </div>
+    <div class="row"><label><input id="randStart" type="checkbox"> Start each song part-way in (skip slow intros)</label></div>
+    <div class="row"><label><input id="shuffle" type="checkbox"> Shuffle track order</label></div>
+  </section>
+
+  <div id="setupErr" class="err hidden"></div>
+  <button id="startGame" class="big-start" disabled>Let's play! 🎶</button>
+</main>
+
+<!-- ================= GAME SCREEN ================= -->
+<section id="game" class="hidden">
+  <div class="topbar">
+    <button id="backBtn" class="alt">⟵ Setup</button>
+    <span id="turnInfo">Turn 0</span>
+  </div>
+
+  <div>
+    <p id="status">Ready?</p>
+    <p id="sub">Tap to start the music</p>
+  </div>
+
+  <button id="mainBtn">▶︎<br>START</button>
+
+  <div id="gameErr" class="err hidden"></div>
+  <div id="nowPlaying"></div>
+
+  <div class="bottombar">
+    <button id="skipBtn" class="alt">⏭ Skip track</button>
+  </div>
+</section>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+
+/* =====================================================================
+   Settings (saved on the phone between visits)
+   ===================================================================== */
+const settings = Object.assign(
+  { mode: "mp3", minSec: 6, maxSec: 24, randStart: true, shuffle: true, clientId: "" },
+  JSON.parse(localStorage.getItem("ptp.settings") || "{}")
+);
+const saveSettings = () => localStorage.setItem("ptp.settings", JSON.stringify(settings));
+
+const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+function shuffleInPlace(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+/* Where in the song to start (seconds), given its length (or null if unknown). */
+function startOffset(durationSec) {
+  if (!settings.randStart || !durationSec || !isFinite(durationSec) || durationSec < 40) return 0;
+  const lo = Math.min(15, durationSec * 0.1);
+  const hi = Math.min(45, durationSec * 0.4);
+  return rand(lo, hi);
+}
+
+/* =====================================================================
+   MP3 player: two <audio> elements so the next song is always
+   pre-loaded and already seeked, which makes resuming instant.
+   ===================================================================== */
+function makeMp3Player(files) {
+  const urls = files.map((f) => URL.createObjectURL(f));
+  const names = files.map((f) => f.name.replace(/\.[^.]+$/, "").replace(/[_]+/g, " "));
+  const els = [new Audio(), new Audio()];
+  els.forEach((e) => { e.preload = "auto"; });
+  let cur = null;                       // element currently/last playing
+  let pre = { idx: -1, el: null, ready: null };
+  let fadeTimer = null;
+
+  function load(el, i) {
+    return new Promise((resolve, reject) => {
+      const cleanup = () => { el.onloadedmetadata = el.onseeked = el.onerror = null; };
+      el.onerror = () => { cleanup(); reject(new Error(`Couldn't load "${names[i]}"`)); };
+      el.onloadedmetadata = () => {
+        const off = startOffset(el.duration);
+        if (off > 0) { el.onseeked = () => { cleanup(); resolve(); }; el.currentTime = off; }
+        else { cleanup(); resolve(); }
+      };
+      el.pause();
+      el.src = urls[i];
+      el.load();
+    });
+  }
+  const other = () => (cur === els[0] ? els[1] : els[0]);
+
+  return {
+    kind: "mp3",
+    count: files.length,
+    title: (i) => names[i],
+    async play(i) {
+      clearInterval(fadeTimer);
+      let el, ready;
+      if (pre.idx === i) { el = pre.el; ready = pre.ready; }
+      else { el = other(); ready = load(el, i); }
+      pre = { idx: -1, el: null, ready: null };
+      await ready;
+      if (cur && cur !== el) cur.pause();
+      el.volume = 1;
+      await el.play();
+      cur = el;
+    },
+    preload(i) {
+      const el = other();
+      pre = { idx: i, el, ready: load(el, i) };
+      pre.ready.catch(() => {});        // reported later, if we actually try to play it
+    },
+    stop() {
+      // a very quick fade (~150 ms) to avoid a click on the speaker
+      return new Promise((resolve) => {
+        const el = cur;
+        if (!el || el.paused) return resolve();
+        clearInterval(fadeTimer);
+        let v = el.volume;
+        fadeTimer = setInterval(() => {
+          v -= 0.2;
+          if (v <= 0) { clearInterval(fadeTimer); el.pause(); el.volume = 1; resolve(); }
+          else el.volume = v;
+        }, 30);
+      });
+    },
+    dispose() { els.forEach((e) => { e.pause(); e.removeAttribute("src"); }); urls.forEach(URL.revokeObjectURL); },
+  };
+}
+
+/* =====================================================================
+   Spotify: log in with PKCE (no secret needed), then remote-control
+   the Spotify app through the Web API.
+   ===================================================================== */
+const SP_SCOPES = "user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative";
+const redirectUri = location.origin + location.pathname;
+const tok = {
+  get: () => JSON.parse(localStorage.getItem("ptp.token") || "null"),
+  set: (t) => localStorage.setItem("ptp.token", JSON.stringify(t)),
+  clear: () => localStorage.removeItem("ptp.token"),
+};
+
+function b64url(bytes) {
+  return btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+async function spLogin() {
+  const clientId = settings.clientId.trim();
+  if (!clientId) throw new Error("Enter your Spotify Client ID first.");
+  const verifier = b64url(crypto.getRandomValues(new Uint8Array(64)));
+  const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  sessionStorage.setItem("ptp.verifier", verifier);
+  const q = new URLSearchParams({
+    client_id: clientId, response_type: "code", redirect_uri: redirectUri,
+    code_challenge_method: "S256", code_challenge: challenge, scope: SP_SCOPES,
+  });
+  location.href = "https://accounts.spotify.com/authorize?" + q;
+}
+async function tokenRequest(params) {
+  const r = await fetch("https://accounts.spotify.com/api/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(params),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error("Spotify login failed: " + (j.error_description || j.error || r.status));
+  const old = tok.get() || {};
+  tok.set({ access: j.access_token, refresh: j.refresh_token || old.refresh, expires: Date.now() + (j.expires_in - 60) * 1000 });
+}
+async function spHandleRedirect() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has("code") && !q.has("error")) return;
+  history.replaceState(null, "", redirectUri);
+  if (q.has("error")) throw new Error("Spotify login was cancelled (" + q.get("error") + ").");
+  await tokenRequest({
+    grant_type: "authorization_code", code: q.get("code"), redirect_uri: redirectUri,
+    client_id: settings.clientId.trim(), code_verifier: sessionStorage.getItem("ptp.verifier") || "",
+  });
+}
+async function spAccess() {
+  const t = tok.get();
+  if (!t) throw new Error("Not connected to Spotify.");
+  if (Date.now() > t.expires) await tokenRequest({ grant_type: "refresh_token", refresh_token: t.refresh, client_id: settings.clientId.trim() });
+  return tok.get().access;
+}
+async function spApi(path, opts = {}, retried = false) {
+  const url = path.startsWith("http") ? path : "https://api.spotify.com/v1" + path;
+  const r = await fetch(url, { ...opts, headers: { Authorization: "Bearer " + (await spAccess()), "Content-Type": "application/json" } });
+  if (r.status === 401 && !retried) { const t = tok.get(); if (t) { t.expires = 0; tok.set(t); } return spApi(path, opts, true); }
+  if (r.status === 204 || r.status === 202) return null;
+  const text = await r.text();
+  let j = null; try { j = text ? JSON.parse(text) : null; } catch { /* not JSON */ }
+  if (!r.ok) {
+    const msg = (j && j.error && (j.error.message || j.error)) || text || r.status;
+    const e = new Error(`Spotify: ${msg}`); e.status = r.status; e.reason = j && j.error && j.error.reason; throw e;
+  }
+  return j;
+}
+async function spAllPages(firstPath, max = 1000) {
+  const out = []; let next = firstPath;
+  while (next && out.length < max) { const p = await spApi(next); out.push(...(p.items || [])); next = p.next; }
+  return out;
+}
+
+let spPlaylists = [];
+async function spLoadPlaylists() {
+  spPlaylists = await spAllPages("/me/playlists?limit=50", 500);
+  const sel = $("#playlistSel");
+  sel.innerHTML = '<option value="">— choose a playlist —</option>' +
+    spPlaylists.filter(Boolean).map((p, n) => {
+      const total = (p.tracks && p.tracks.total) ?? (p.items && p.items.total);
+      return `<option value="${n}">${escapeHtml(p.name)}${total != null ? ` (${total})` : ""}</option>`;
+    }).join("");
+  if (settings.playlistId) {
+    const n = spPlaylists.findIndex((p) => p && p.id === settings.playlistId);
+    if (n >= 0) sel.value = String(n);
+  }
+}
+async function spLoadDevices() {
+  const j = await spApi("/me/player/devices");
+  const devs = (j && j.devices) || [];
+  const sel = $("#deviceSel");
+  if (!devs.length) {
+    sel.innerHTML = '<option value="">No devices – open Spotify on the phone, then Refresh</option>';
+    return;
+  }
+  sel.innerHTML = devs.map((d) => `<option value="${d.id}">${escapeHtml(d.name)} (${d.type})${d.is_active ? " • active" : ""}</option>`).join("");
+  const keep = devs.find((d) => d.id === settings.deviceId) || devs.find((d) => d.is_active) || devs[0];
+  sel.value = keep.id; settings.deviceId = keep.id; saveSettings();
+}
+async function spLoadTracks(playlist) {
+  // Newer API uses /items; older uses /tracks. Try both.
+  let items;
+  try { items = await spAllPages(`/playlists/${playlist.id}/items?limit=100`); }
+  catch (e) { items = await spAllPages(`/playlists/${playlist.id}/tracks?limit=100`); }
+  return items.map((it) => it && (it.item || it.track)).map((t) => t ? {
+    name: t.name || "(unknown)",
+    artist: (t.artists || []).map((a) => a.name).join(", "),
+    durationSec: t.duration_ms ? t.duration_ms / 1000 : null,
+  } : { name: "(unavailable)", artist: "", durationSec: null });
+}
+function makeSpotifyPlayer(playlist, tracks, deviceId) {
+  const dev = "device_id=" + encodeURIComponent(deviceId);
+  return {
+    kind: "spotify",
+    count: tracks.length,
+    title: (i) => tracks[i].artist ? `${tracks[i].name} — ${tracks[i].artist}` : tracks[i].name,
+    async play(i) {
+      const off = startOffset(tracks[i].durationSec);
+      await spApi(`/me/player/play?${dev}`, {
+        method: "PUT",
+        body: JSON.stringify({ context_uri: playlist.uri, offset: { position: i }, position_ms: Math.floor(off * 1000) }),
+      });
+    },
+    preload() {},
+    async stop() {
+      try { await spApi(`/me/player/pause?${dev}`, { method: "PUT" }); }
+      catch (e) { if (e.status !== 403) throw e; }   // 403 here usually means "already paused"
+    },
+    async init() {
+      try { await spApi(`/me/player/shuffle?state=false&${dev}`, { method: "PUT" }); } catch { /* not critical */ }
+      try { await spApi(`/me/player/repeat?state=off&${dev}`, { method: "PUT" }); } catch { /* not critical */ }
+    },
+    dispose() {},
+  };
+}
+function spFriendlyError(e) {
+  if (e.status === 404) return "Spotify can't find the playback device. Open the Spotify app on the phone (play and pause any song once), go back to Setup and tap Refresh devices.";
+  if (e.status === 403 && /premium/i.test(e.message + (e.reason || ""))) return "Spotify says this needs Premium on the logged-in account.";
+  if (e.status === 403) return e.message + " — if it mentions the user not being registered, add your Spotify email under User Management in the developer dashboard.";
+  return e.message;
+}
+
+/* =====================================================================
+   Game engine
+   ===================================================================== */
+let player = null;
+let mp3Files = [];
+let order = [], pos = -1;            // play order (indices into player tracks) and where we are in it
+let state = "ready";                 // ready | busy | playing | stopped
+let turn = 0, stopTimer = null, wakeLock = null, skipping = false;
+
+function buildOrder() {
+  order = [...Array(player.count).keys()];
+  if (settings.shuffle) shuffleInPlace(order);
+  pos = -1;
+}
+function advance() {
+  pos++;
+  if (pos >= order.length) {           // wrap around – the game can go on forever
+    pos = 0;
+    if (settings.shuffle && order.length > 2) {
+      const last = order[order.length - 1];
+      do shuffleInPlace(order); while (order[0] === last);
+    }
+  }
+  return order[pos];
+}
+const peekNext = () => order[(pos + 1) % order.length];
+
+async function onMainTap() {
+  if (state !== "ready" && state !== "stopped") return;
+  hideGameErr();
+  state = "busy"; render("🎶", "Starting the music…");
+  const idx = advance();
+  try {
+    await player.play(idx);
+  } catch (e) {
+    state = turn ? "stopped" : "ready";
+    showGameErr((player.kind === "spotify" ? spFriendlyError(e) : e.message) + " Tap the button to try the next song.");
+    render(turn ? "Paused" : "Ready?", "");
+    return;
+  }
+  turn++;
+  const ms = rand(Math.min(settings.minSec, settings.maxSec), Math.max(settings.minSec, settings.maxSec)) * 1000;
+  clearTimeout(stopTimer);
+  stopTimer = setTimeout(stopMusic, ms);
+  state = "playing";
+  render("Pass it on!", "🎁 ➜ 🎁 ➜ 🎁");
+  player.preload(peekNext());
+}
+
+async function stopMusic() {
+  clearTimeout(stopTimer);
+  if (state !== "playing") return;
+  state = "busy";
+  try { await player.stop(); } catch (e) { showGameErr(player.kind === "spotify" ? spFriendlyError(e) : e.message); }
+  state = "stopped";
+  render("UNWRAP! 🎁", "Tap when you're ready to play on");
+  const g = $("#game");
+  g.classList.remove("flash"); void g.offsetWidth; g.classList.add("flash");
+  if (navigator.vibrate) navigator.vibrate([200, 80, 200]);
+}
+
+async function onSkip() {
+  if (state === "busy") return;
+  hideGameErr();
+  if (state === "playing") {
+    // play the next song straight away; the hidden stop timer keeps running
+    if (skipping) return;
+    skipping = true; $("#skipBtn").disabled = true;
+    const idx = advance();
+    try { await player.play(idx); }
+    catch (e) { showGameErr(player.kind === "spotify" ? spFriendlyError(e) : e.message); }
+    skipping = false; $("#skipBtn").disabled = false;
+    if (state !== "playing") { try { await player.stop(); } catch { /* ignore */ } }  // timer fired meanwhile
+    else render(null, null);
+    player.preload(peekNext());
+  } else {
+    // not playing: skip over the song that would have come up next
+    advance();
+    player.preload(peekNext());
+    render(null, null);
+  }
+}
+
+function render(status, sub) {
+  const g = $("#game");
+  g.classList.toggle("playing", state === "playing");
+  g.classList.toggle("stopped", state === "stopped");
+  if (status != null) $("#status").textContent = status;
+  if (sub != null) $("#sub").textContent = sub;
+  $("#turnInfo").textContent = `Turn ${turn}`;
+  const btn = $("#mainBtn");
+  btn.disabled = state === "busy" || state === "playing";
+  btn.innerHTML = state === "playing" ? "🎵<br>PLAYING" : state === "busy" ? "…" : turn ? "▶︎<br>RESUME" : "▶︎<br>START";
+  $("#skipBtn").disabled = state === "busy";
+  const now = (state === "playing" || state === "busy") && pos >= 0 ? `Now: ${player.title(order[pos])}` : "";
+  const next = state !== "playing" ? `Up next: ${player.title(peekNext())}` : "";
+  $("#nowPlaying").textContent = now || next;
+}
+function showGameErr(m) { const el = $("#gameErr"); el.textContent = m; el.classList.remove("hidden"); }
+function hideGameErr() { $("#gameErr").classList.add("hidden"); }
+
+async function keepAwake() {
+  try { if ("wakeLock" in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => { wakeLock = null; }); } }
+  catch { /* not supported or refused – fine */ }
+}
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && !$("#game").classList.contains("hidden")) keepAwake(); });
+
+async function startGame() {
+  hideSetupErr();
+  $("#startGame").disabled = true;
+  try {
+    if (settings.mode === "mp3") {
+      if (!mp3Files.length) throw new Error("Choose some music files first.");
+      player = makeMp3Player(mp3Files);
+    } else {
+      const p = spPlaylists[Number($("#playlistSel").value)];
+      if (!p) throw new Error("Choose a playlist first.");
+      const deviceId = $("#deviceSel").value;
+      if (!deviceId) throw new Error("No Spotify device selected. Open Spotify on the phone, then tap Refresh devices.");
+      $("#spInfo").textContent = "Loading playlist…";
+      let tracks = [];
+      try { tracks = await spLoadTracks(p); } catch (e) { /* fall back to the count only */ }
+      if (!tracks.length) {
+        const total = (p.tracks && p.tracks.total) || (p.items && p.items.total) || 0;
+        tracks = Array.from({ length: total }, (_, n) => ({ name: `Track ${n + 1}`, artist: "", durationSec: null }));
+      }
+      $("#spInfo").textContent = "";
+      if (!tracks.length) throw new Error("That playlist looks empty (or Spotify won't share its contents — use a playlist you created yourself).");
+      player = makeSpotifyPlayer(p, tracks, deviceId);
+      await player.init();
+    }
+  } catch (e) {
+    showSetupErr(e.message); $("#startGame").disabled = false; updateStartBtn(); return;
+  }
+  buildOrder();
+  turn = 0; state = "ready";
+  $("#setup").classList.add("hidden");
+  $("#game").classList.remove("hidden");
+  hideGameErr();
+  render("Ready?", "Tap to start the music");
+  player.preload(peekNext());
+  keepAwake();
+}
+
+async function backToSetup() {
+  if (state === "playing" && !confirm("Stop the game and go back to setup?")) return;
+  clearTimeout(stopTimer);
+  try { await player.stop(); } catch { /* ignore */ }
+  player.dispose(); player = null;
+  state = "ready";
+  if (wakeLock) { wakeLock.release(); wakeLock = null; }
+  $("#game").classList.add("hidden");
+  $("#setup").classList.remove("hidden");
+  updateStartBtn();
+}
+
+/* =====================================================================
+   Setup screen wiring
+   ===================================================================== */
+function escapeHtml(s) { return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
+function showSetupErr(m) { const el = $("#setupErr"); el.textContent = m; el.classList.remove("hidden"); }
+function hideSetupErr() { $("#setupErr").classList.add("hidden"); }
+
+function updateStartBtn() {
+  const ok = settings.mode === "mp3" ? mp3Files.length > 0 : !!tok.get() && $("#playlistSel").value !== "" && $("#deviceSel").value !== "";
+  $("#startGame").disabled = !ok;
+}
+function setMode(m) {
+  settings.mode = m; saveSettings();
+  $("#tabMp3").className = m === "mp3" ? "on" : "alt";
+  $("#tabSpotify").className = m === "spotify" ? "on" : "alt";
+  $("#mp3Panel").classList.toggle("hidden", m !== "mp3");
+  $("#spotifyPanel").classList.toggle("hidden", m !== "spotify");
+  hideSetupErr();
+  if (m === "spotify") refreshSpotifyPanel();
+  updateStartBtn();
+}
+async function refreshSpotifyPanel() {
+  const loggedIn = !!tok.get();
+  $("#spLoggedOut").classList.toggle("hidden", loggedIn);
+  $("#spLoggedIn").classList.toggle("hidden", !loggedIn);
+  if (!loggedIn) return;
+  try {
+    await Promise.all([spLoadPlaylists(), spLoadDevices()]);
+  } catch (e) {
+    showSetupErr(spFriendlyError(e));
+  }
+  updateStartBtn();
+}
+function takeFiles(list) {
+  const files = [...list].filter((f) => f.type.startsWith("audio/") || /\.(mp3|m4a|aac|ogg|oga|opus|wav|flac)$/i.test(f.name));
+  files.sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, undefined, { numeric: true }));
+  mp3Files = files;
+  $("#mp3Count").textContent = files.length ? `✅ ${files.length} track${files.length > 1 ? "s" : ""} loaded.` : "No audio files found in that selection.";
+  updateStartBtn();
+}
+
+$("#tabMp3").onclick = () => setMode("mp3");
+$("#tabSpotify").onclick = () => setMode("spotify");
+$("#pickFiles").onclick = () => $("#fileInput").click();
+$("#pickFolder").onclick = () => $("#folderInput").click();
+$("#fileInput").onchange = (e) => takeFiles(e.target.files);
+$("#folderInput").onchange = (e) => takeFiles(e.target.files);
+
+$("#redirectUri").textContent = redirectUri;
+$("#clientId").value = settings.clientId;
+$("#clientId").oninput = (e) => { settings.clientId = e.target.value.trim(); saveSettings(); };
+$("#spLogin").onclick = () => spLogin().catch((e) => showSetupErr(e.message));
+$("#spLogout").onclick = () => { tok.clear(); refreshSpotifyPanel(); updateStartBtn(); };
+$("#refreshDevices").onclick = () => spLoadDevices().then(updateStartBtn).catch((e) => showSetupErr(spFriendlyError(e)));
+$("#playlistSel").onchange = (e) => { const p = spPlaylists[Number(e.target.value)]; settings.playlistId = p ? p.id : ""; saveSettings(); updateStartBtn(); };
+$("#deviceSel").onchange = (e) => { settings.deviceId = e.target.value; saveSettings(); updateStartBtn(); };
+
+for (const [id, key] of [["#minSec", "minSec"], ["#maxSec", "maxSec"]]) {
+  $(id).value = settings[key];
+  $(id).onchange = (e) => { const v = Math.max(1, Number(e.target.value) || settings[key]); settings[key] = v; e.target.value = v; saveSettings(); };
+}
+for (const [id, key] of [["#randStart", "randStart"], ["#shuffle", "shuffle"]]) {
+  $(id).checked = settings[key];
+  $(id).onchange = (e) => { settings[key] = e.target.checked; saveSettings(); };
+}
+
+$("#startGame").onclick = startGame;
+$("#mainBtn").onclick = onMainTap;
+$("#skipBtn").onclick = onSkip;
+$("#backBtn").onclick = backToSetup;
+
+// On load: finish a Spotify login if we've just come back from it, then show the saved mode.
+(async () => {
+  try { await spHandleRedirect(); if (tok.get()) settings.mode = "spotify"; }
+  catch (e) { showSetupErr(e.message); }
+  setMode(settings.mode);
+})();
+</script>
+</body>
+</html>
